@@ -1491,8 +1491,9 @@ function openSportSheet() {
   sheetForm.innerHTML = `<div class="sheet">
     ${sheetTop("Séance de sport", "save-sport")}
     <div class="field"><label>Activité</label><select id="fKind">${kindsOf(me).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join("")}</select></div>
-    <div class="field"><label>Jour</label><input type="date" id="fDate" value="${ui.selected > today ? today : ui.selected}" max="${today}"></div>
-    <small class="muted">Si Hevy ou ta montre enregistre une séance ce jour-là, elle remplace automatiquement cette saisie.</small>
+    <div class="field"><label>Jour</label><input type="date" id="fDate" value="${ui.selected > today ? today : ui.selected}"></div>
+    ${isPair(me) ? `<div class="field"><label>Pour qui (séance à venir)</label><select id="fSpWho"><option value="${me}">Moi</option><option value="${partnerId()}">${esc((prof(partnerId()) || {}).name || "Partenaire")}</option></select></div>` : ""}
+    <small class="muted">Jour passé ou aujourd'hui : séance comptée comme faite (Hevy ou la montre la remplacent). Jour à venir : ajoutée au calendrier, puis comptée comme faite le jour J, sauf si tu la décoches.</small>
   </div>`;
   sheet.showModal();
 }
@@ -1605,6 +1606,7 @@ document.addEventListener("click", (ev) => {
       const day = el.dataset.day, kind = el.dataset.kind, on = !hasLog(me, day, kind);
       state.logs = (state.logs || []).filter((l) => !(l.owner === me && l.kind === kind && lday(l) === day));
       if (on) state.logs.push({ owner: me, day, kind });
+      (state.events || []).forEach((e) => { const m = metaOf(e); if (m.sp !== kind || String(e.date).slice(0, 10) !== day || (m.w || e.owner) !== me) return; if (on) delete m.sx; else m.sx = 1; e.meta = JSON.stringify(m); push("upsert_event", evArgs(e)); }); // séance planifiée : décochée = pas faite
       render(); lastSnap = "";
       push("set_sport_log", { p_day: day, p_kind: kind, p_on: on });
       break;
@@ -1663,6 +1665,13 @@ document.addEventListener("click", (ev) => {
     case "save-sport": {
       const kind = $("#fKind").value, day = $("#fDate").value;
       if (!day) { sheetErr("Choisis un jour."); return; }
+      if (day > toISO(new Date())) { // séance à venir : la base n'accepte que le passé, donc simple événement du calendrier (compté comme fait le jour J)
+        const lab = (kindsOf(me).find(([k]) => k === kind) || [kind, kind])[1];
+        const forW = ($("#fSpWho") && $("#fSpWho").value) || me;
+        const ev = { id: uid(), title: lab, date: day, time: "", meta: JSON.stringify({ w: forW, sp: kind }), owner: me, scope: "commun" };
+        state.events.push(ev); push("upsert_event", evArgs(ev));
+        sheet.close(); ui.selected = day; ui.month = startOfMonth(fromISO(day)); render(true); lastSnap = ""; toast("Séance ajoutée au calendrier"); break;
+      }
       if (!hasLog(me, day, kind)) { (state.logs = state.logs || []).push({ owner: me, day, kind }); push("set_sport_log", { p_day: day, p_kind: kind, p_on: true }); }
       sheet.close(); ui.tab = "sport"; ui.selected = day; ui.month = startOfMonth(fromISO(day)); render(true); lastSnap = ""; toast("Séance ajoutée"); break;
     }
@@ -1678,6 +1687,7 @@ document.addEventListener("click", (ev) => {
       const time = (t1 ? (t2 ? `${t1}-${t2}` : t1) : "") + (span.endDate ? `>${span.endDate}` : "");
       const { w, ...f } = readWho();
       const mo = {}; if (w) mo.w = w; if ($("#fRep").value) mo.rep = $("#fRep").value; if ($("#fRem").value !== "") mo.rem = Number($("#fRem").value); if ($("#fCd").checked) mo.cd = 1;
+      if (sheetForm.dataset.edit) { const oe = state.events.find((x) => x.id === sheetForm.dataset.edit); const om = oe ? metaOf(oe) : {}; if (om.sp) mo.sp = om.sp; if (om.sx) mo.sx = om.sx; } // garde le lien « séance de sport »
       const meta = Object.keys(mo).length ? JSON.stringify(mo) : "";
       const editId = sheetForm.dataset.edit;
       if (editId) {
@@ -2137,6 +2147,20 @@ async function storyPublish(id) {
   } catch (e) { console.warn(e); toast("Échec : réessaie"); }
 }
 
+// Séances de sport planifiées dans le calendrier (événement avec meta.sp) : le jour J elles comptent comme faites,
+// sauf si la personne les décoche (meta.sx). Chaque séance n'est tentée qu'une fois par ouverture de l'appli.
+const autoTried = new Set();
+function autoLog() {
+  if (!cloud || !me || viewing()) return;
+  const today = toISO(new Date()), from = toISO(addDays(new Date(), -14));
+  (state.events || []).forEach((e) => {
+    const m = metaOf(e), d = String(e.date).slice(0, 10), key = e.id + d;
+    if (!m.sp || m.sx || d > today || d < from || (m.w || e.owner) !== me || autoTried.has(key) || hasLog(me, d, m.sp)) return;
+    autoTried.add(key);
+    (state.logs = state.logs || []).push({ owner: me, day: d, kind: m.sp });
+    push("set_sport_log", { p_day: d, p_kind: m.sp, p_on: true });
+  });
+}
 async function pull() {
   if (inflight) return;
   try {
@@ -2169,6 +2193,7 @@ async function pull() {
       (state.logs || []).filter((l) => l.owner === me && l.kind === "run" && (state.acts || []).some((a) => a.owner === me && RUN_RE.test(String(a.kind || "").toLowerCase()) && lday(a) === lday(l)))
         .forEach((l) => { state.logs = state.logs.filter((x) => x !== l); if (dedup.has(lday(l))) return; dedup.add(lday(l)); push("set_sport_log", { p_day: lday(l), p_kind: "run", p_on: false }); });
     } catch (e) {}
+    try { autoLog(); } catch (e) {}
     if (first) maybeImportLocal(d);
   } catch (e) {
     if (String(e.message).includes("lien invalide")) { // lien révoqué ou invalide
