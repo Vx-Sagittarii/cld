@@ -806,6 +806,12 @@ function manualBtns(who, iso) {
   return ks.filter(([k]) => hasLog(who, iso, k)).map(([, label]) => `<div class="empty">${esc(label)} ce jour</div>`).join("");
 }
 // Carte « objectif de la semaine » : avancement + résultat des semaines passées
+// Réglage rapide de l'objectif depuis l'onglet Sport : − / + par activité (semaine en cours), enregistré tout de suite
+function goalSteppers(w, mon) {
+  const tg = targetsOf(goalFor(w, mon));
+  const rows = kindsOf(w).map(([k, label]) => { const g = tg[k] || 0; return `<div class="goal-ed ${g > 0 ? "" : "off"}"><b>${esc(label)}</b><span class="step"><button type="button" data-act="goal-step" data-k="${k}" data-d="-1" aria-label="Un jour de moins par semaine" ${g <= 0 ? "disabled" : ""}>−</button><b>${g}</b><button type="button" data-act="goal-step" data-k="${k}" data-d="1" aria-label="Un jour de plus par semaine" ${g >= 7 ? "disabled" : ""}>+</button><small>j / sem.</small></span></div>`; }).join("");
+  return `<details class="addact" open><summary>Régler mon objectif (jours par semaine)</summary>${rows}</details>`;
+}
 function sportGoalCard(who, monIso) {
   const p = prof(who), col = p?.color || "#A45CFF", own = who === me && !viewing();
   const mon = monIso || weekMon(toISO(new Date())), st = weekStats(who, mon), isNow = mon === weekMon(toISO(new Date()));
@@ -822,7 +828,7 @@ function sportGoalCard(who, monIso) {
   const lastTxt = last ? `<div class="lastweek ${last.r.ok ? "ok" : "ko"}">Semaine dernière : ${last.r.ok ? "objectif réussi ✓" : "objectif manqué"} <small>(${esc(sumTxt(last.r))})</small></div>` : "";
   const chips = hist.length ? `<div class="hist">${hist.reverse().map((h) => `<span class="hc ${h.r.ok ? "ok" : "ko"}" title="Semaine ${dm(h.m)} : ${esc(sumTxt(h.r))}"><b>${h.r.ok ? "✓" : "✗"}</b><i>${dm(h.m)}</i></span>`).join("")}</div>` : "";
   return `<div class="card goalcard"><h3>🎯 Objectif sport ${isNow ? "de la semaine" : "de la semaine choisie"} · ${esc(p?.name || "")}</h3><small class="muted wkrange">${dm(mon)} - ${dm(toISO(addDays(fromISO(mon), 6)))}</small>${body}${lastTxt}${chips}
-    ${own ? `<div class="btn-line"><button class="btn small" data-act="goto-goal">Modifier</button></div>` : ""}</div>`;
+    ${own ? (isNow ? goalSteppers(who, mon) : `<div class="btn-line"><button class="btn small" data-act="goto-goal">Modifier</button></div>`) : ""}</div>`;
 }
 // Éditeur de l'objectif (onglet Tâches) : « x / 7 jours » pour chaque activité, + activités perso
 function sportGoalEditor() {
