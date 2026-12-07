@@ -112,11 +112,11 @@ const persoView = () => false; // plus de volet Perso/Commun : les pastilles Moi
 const whoOf = (it) => it.google ? it.owner : it.scope === "commun" ? (metaOf(it).w || "nous") : it.owner;
 const nousColor = () => document.body.classList.contains("noel") ? "#FF5A6E" : COMMUN_COLOR;
 const whoColor = (k) => k === "nous" ? nousColor() : (prof(k)?.color || "#A45CFF");
-const colorOf = (it) => it.scope === "commun" && !it.google ? whoColor(whoOf(it)) : it.scope === "commun" ? nousColor() : (prof(it.owner)?.color || "#A45CFF");
+const colorOf = (it) => it.google ? whoColor(it.owner) : it.scope === "commun" && !it.google ? whoColor(whoOf(it)) : it.scope === "commun" ? nousColor() : (prof(it.owner)?.color || "#A45CFF");
 // Pastilles Moi / Sophie / Nous du calendrier (cochables) ; par défaut seul « Nous » est affiché
 const chipsOn = () => cloud && isPair(me) && !viewing();
 // « Nous » = ma vue d'ensemble : tout ce qui est partagé (Nelson, Sophie, « Nous ») + MES événements privés (it.period absent = événement ; les tâches privées restent dans « Moi »)
-const cpass = (it) => canSee(it) && (!chipsOn() || (ui.show.nous ? (it.scope === "commun" || (it.period === undefined && it.owner === me)) : !!ui.show[whoOf(it)]));
+const cpass = (it) => canSee(it) && (!chipsOn() || (ui.show.nous ? ((it.scope === "commun" && !(it.google && it.owner !== me)) || (it.period === undefined && it.owner === me)) : !!ui.show[whoOf(it)]));
 // Avancement d'une tâche : en commun, moyenne de Nelson (progress) et Sophie (progress_b)
 const pendingProg = new Map(); // % modifiés mais pas encore sauvegardés
 const tp = (t) => t.scope === "commun" ? Math.round((t.progress + (t.progress_b || 0)) / 2) : t.progress;
@@ -708,15 +708,15 @@ function viewCalendar() {
 
   return `
     ${profileBar()}${chipBar()}
-    ${countdownCards()}
-    ${dec ? adventCountdown() : ""}
-    ${gcal.on && !gcal.token ? `<button class="add-btn gre" data-act="gcal-connect-silent">Reconnecter Google Agenda</button>` : ""}
     <div class="calhead">
       <button type="button" class="tb-arrow" data-act="goto-settings" aria-label="Réglages"><svg viewBox="0 0 24 24" aria-hidden="true">${$("#gearBtn").innerHTML.replace(/^\s*<svg[^>]*>|<\/svg>\s*$/g, "")}</svg></button>
       <div class="ch-mid"><button type="button" class="tb-arrow" data-act="month" data-dir="-1" aria-label="Mois précédent"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
         <b>${MOIS_LONG[m.getMonth()]} <span>${m.getFullYear()}</span></b>
         <button type="button" class="tb-arrow" data-act="month" data-dir="1" aria-label="Mois suivant"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></button></div>
     </div>
+    ${countdownCards()}
+    ${dec ? adventCountdown() : ""}
+    ${gcal.on && !gcal.token ? `<button class="add-btn gre" data-act="gcal-connect-silent">Reconnecter Google Agenda</button>` : ""}
     <div class="card calcard ${dec ? "advent-grid" : ""}">
       <div class="dow"><span>L</span><span>M</span><span>M</span><span>J</span><span>V</span><span>S</span><span>D</span></div>
       <div class="grid cal">${cells}</div>
